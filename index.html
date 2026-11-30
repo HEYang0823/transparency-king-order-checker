@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>透明王 · 混款配单检查器</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#172f2a;font:16px/1.55 system-ui,sans-serif}header,main{max-width:980px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #bccac1}header b{letter-spacing:.08em}h1{font-size:clamp(30px,5vw,50px);line-height:1.15;margin:20px 0}section{background:white;border:1px solid #ccd4cb;border-radius:16px;padding:clamp(16px,3vw,30px);margin:20px 0}button,select{font:inherit;border:1px solid #879b91;border-radius:8px;background:white;color:#183d33;padding:8px 14px;cursor:pointer}button.primary{background:#185443;color:white}textarea{display:block;width:100%;min-height:175px;font:15px/1.7 monospace;padding:12px;border:1px solid #879b91;border-radius:8px;margin:10px 0}.actions{display:flex;flex-wrap:wrap;gap:8px}.warn{color:#844018}.good{color:#11613f}h2{margin:0 0 8px}li{margin:6px 0}a{color:#185443}small{display:block;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<header><b>TRANSPARENCY KING</b><select id="lang" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select></header>
+<main><h1 id="title"></h1><p id="intro"></p><section><h2><label for="input" id="label"></label></h2><p id="hint"></p><textarea id="input" spellcheck="false"></textarea><div class="actions"><button class="primary" id="check"></button><button id="sample"></button></div></section><section id="result" hidden aria-live="polite"><h2 id="status"></h2><pre id="report"></pre><button id="download"></button></section><small id="scope"></small><a id="source" href="https://transparencyking.com/zh-cn/company/ordering/" target="_blank" rel="noopener"></a></main>
+<script>
+const $=id=>document.getElementById(id);
+const t=(zh,en)=>$('lang').value==='en'?en:zh;
+const demo='TPU\tiPhone 16 Pro\t精孔\t120\nTPU\tiPhone 16 Pro Max\t大孔\t180\nPC\tiPhone 16\t-\t80';
+const groups={tpu:'TPU','透明tpu壳':'TPU','tpu透明壳':'TPU',pc:'PC','pc透明壳':'PC','透明pc壳':'PC'};
+function inspect(raw){
+ const issues=[], totals=new Map();let rows=0;
+ const lines=raw.split(/\r?\n/);
+ lines.forEach((line,i)=>{
+  if(!line.trim())return;
+  const cells=(line.includes('\t')?line.split('\t'):line.split(/[,，]/)).map(s=>s.trim());
+  if(!rows && /^(系列|产品系列|series)$/i.test(cells[0]) && /^(型号|机型|model)$/i.test(cells[1]))return;
+  rows++;
+  const flag=msg=>issues.push(t('第'+(i+1)+'行：','Row '+(i+1)+': ')+msg);
+  if(cells.length!==4){flag(t('需要四列，请保留空列。','Expected four columns. Keep empty cells.'));return}
+  const [series,model,cut,qty]=cells, group=groups[series.toLowerCase()] ;
+  if(typeof group!=='string'){flag(t('系列需人工确认；本版只自动核算 TPU 和 PC 透明壳。','Confirm series manually. Only clear TPU and PC are supported.'));return}
+  const key=model.toLowerCase().replace(/\s+/g,' ').trim();
+  if(!key||!/[a-z\u3400-\u9fff]/i.test(key)||/^(iphone|apple|samsung|galaxy|redmi|xiaomi|oppo|vivo|honor|huawei|小米|三星|苹果|华为|pro|max|pro max)$/i.test(key))flag(t('请补完整机型，如 iPhone 16 Pro。','Add the complete model, e.g. iPhone 16 Pro.'));
+  if(group==='TPU'&&!/^(大孔(版)?|精孔(版)?|large([ -]cutout)?|precision([ -]cutout)?)$/i.test(cut))flag(t('TPU 孔型填“大孔”或“精孔”。','Enter large or precision for TPU cutout.'));
+  if(!/^[1-9]\d*$/.test(qty)||!Number.isSafeInteger(Number(qty))){flag(t('数量须为正整数；该行未计入。','Use a positive whole quantity. Row excluded.'));return}
+  if(!totals.has(group))totals.set(group,new Map());
+  const models=totals.get(group);
+  models.set(key,(models.get(key)||0n)+BigInt(qty));
+ });
+ if(!rows)issues.push(t('请先输入订单行。','Enter at least one order row.'));
+ const summary=[];
+ for(const [group,models] of totals){
+  let sum=0n;
+  for(const [key,n] of models){sum+=n;if(n<10n)issues.push(group+' / '+(key||'?')+t('：合计 '+n+' 件，每型号至少 10 件。',': '+n+' units; minimum 10 per model.'))}
+  summary.push(group+' · '+sum+t(' 件',' units'));
+  if(sum<300n)issues.push(group+t(' 系列还差 '+(300n-sum)+' 件达到 300 件。',' needs '+(300n-sum)+' more units to reach 300.'));
+ }
+ return {issues,summary};
+}
+function render(){
+ const {issues,summary}=inspect($('input').value);
+ $('result').hidden=false;
+ $('status').textContent=issues.length?t('请核对以下项目','Review required'):t('已通过基础配单检查','Basic checks passed');
+ $('status').className=issues.length?'warn':'good';
+ $('report').textContent=[...summary,...issues.map(s=>'• '+s)].join('\n');
+}
+function translate(){
+ document.documentElement.lang=t('zh-CN','en');
+ const texts={title:['透明壳混款配单检查器','Clear case order checker'],intro:['报价前核对型号、孔型和数量。同系列合计至少 300 件，每个型号至少 10 件。','Check models, cutouts and quantities before requesting a quote. Minimum 300 units per series and 10 per model.'],label:['粘贴采购清单','Paste your order'],hint:['四列依次为：系列、完整型号、孔型、数量。可从 Excel 粘贴，或用逗号分隔，每行一款。系列填 TPU 或 PC；PC 孔型可填短横线。','Use four columns: series, full model, cutout, quantity. Paste from Excel or separate with commas, one item per line. Enter TPU or PC; use a dash for PC cutout.'],check:['检查配单','Check order'],sample:['查看示例配单','Show example order'],download:['下载本次检查结果','Download check results'],scope:['仅按透明 TPU 和 PC 系列分别核算。相同型号请统一拼写。机型名称仅作基础检查；适配、库存、颜色、价格及最新订购条件由销售确认。数据在当前浏览器处理。','Clear TPU and PC are counted separately. Use consistent model names. Model checks are basic. Confirm fit, stock, colour, price and current terms with sales. Data is processed in this browser.'],source:['官网批发采购说明 ↗','Wholesale ordering terms ↗']};
+ for(const [id,pair] of Object.entries(texts))$(id).textContent=t(...pair);
+ $('input').placeholder=t('TPU, iPhone 16 Pro, 精孔, 100','TPU, iPhone 16 Pro, precision, 100');
+ $('source').href='https://transparencyking.com/'+t('zh-cn','en')+'/company/ordering/';
+ document.title=$('title').textContent+' · Transparency King';
+ if(!$('result').hidden)render();
+}
+$('sample').onclick=()=>{if($('input').value.trim()&&!confirm(t('用示例替换当前输入？','Replace current input with the example?')))return;$('input').value=t(demo,demo.replace('精孔','precision').replace('大孔','large'));render()};
+$('check').onclick=render;
+$('input').oninput=()=>{$('result').hidden=true};
+$('download').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob(['\uFEFFTransparency King\n'+$('input').value+'\n\n'+$('status').textContent+'\n'+$('report').textContent],{type:'text/plain;charset=utf-8'}));a.href=url;a.download='Transparency-King-order-check.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('lang').onchange=translate;translate();
+</script></html>
