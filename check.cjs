@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync(__dirname+'/index.html','utf8');
+const inspect=vm.runInNewContext(html.split('<script>')[1].split('function node(')[0]+'\ninspect',{document:{getElementById:()=>({value:'en'})}});
+let tests=0;
+function verify(input,level,total,add,models){
+ const r=inspect(input);
+ assert.equal(r.level,level,input);
+ assert.equal(r.total,BigInt(total),input);
+ assert.equal([...r.groups.values()].reduce((a,g)=>a+g.add,0n),BigInt(add),input);
+ assert.equal(r.models,models,input);tests++;
+}
+const a='TPU,iPhone 16 Pro,precision,', b='TPU,iPhone 16,large,', c='PC,iPhone 16,-,';
+verify(a+300,'ok',300,0,1);
+verify(a+150+'\n'+c+150,'short',300,300,2);
+verify(a+290+'\n'+b+5,'short',295,5,2);
+verify(a+295+'\n'+b+5,'short',300,5,2);
+verify(a+5+'\nTPU,iPhone 16 Pro,large,5\n'+b+290,'review',300,0,2);
+verify(a+120+'\ntpu,  IPHONE  16 PRO,精孔,180','review',300,0,1);
+verify(a+300+'\nTPU,Samsung,bad,50','bad',300,0,1);
+verify(c+300+'\nTPU,,大孔,100','bad',300,0,1);
+verify('Series\tModel\tCutout\tQty\r\nTPU\tSamsung A15 4G\tlarge\t250\r\nTPU\tSamsung A15 5G\tprecision\t50','ok',300,0,2);
+verify('系列，型号，孔型，数量\n透明TPU壳，小米 14，精孔版，300\nPC，小米 14，，300','ok',600,0,2);
+verify('Series,Model,Cutout,Quantity','bad',0,0,0);
+verify('','bad',0,0,0);
+verify(Array.from({length:20},(_,i)=>'TPU,Model '+i+',large,10').join('\n'),'short',200,100,20);
+verify('PC,Redmi K80 Pro,large,300','review',300,0,1);
+verify('PC,Redmi K80 Pro,unknown,300','bad',0,0,0);
+verify('TPU,S25+,精孔,10\nTPU,S25,精孔,290','ok',300,0,2);
+verify('TPU,=something,large,500','bad',0,0,0);
+verify('TPU,<img>,large,500','bad',0,0,0);
+verify('TPU,iPhone 17 Pro,wrong,300','bad',0,0,0);
+verify('other,Model A,-,1000','bad',0,0,0);
+for(const q of ['0','1.5','-4','1e3','1,000','9007199254740992','NaN',''])verify(a+q,'bad',0,0,0);
+verify(a+'9007199254740991\n'+b+50,'ok',9007199254741041n,0,2);
+console.log(tests+' order checks passed');
